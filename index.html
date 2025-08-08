@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Auftrag aufnehmen</title>
+  <style>
+    body{font-family:system-ui,Segoe UI,Arial;display:flex;flex-direction:column;gap:12px;padding:18px}
+    button{padding:10px 14px;border-radius:8px}
+    input, textarea{padding:8px;border-radius:6px;border:1px solid #ccc}
+    .status{font-size:0.9rem;color:#333}
+  </style>
+</head>
+<body>
+  <h2>Auftrag aufnehmen (MVP)</h2>
+
+  <label>
+    Kunde (optional)
+    <input id="kunde" placeholder="z. B. Meier GmbH"/>
+  </label>
+
+  <button id="rec">Aufnahme starten</button>
+  <div class="status" id="status">Bereit.</div>
+
+  <script>
+    const webhookUrl = "https://hook.eu2.make.com/ao2292rzfjpazah60gqs812b4hdpgluv"; // <-- HIER ERSETZEN
+    const btn = document.getElementById('rec');
+    const status = document.getElementById('status');
+    const kundeInput = document.getElementById('kunde');
+
+    let mediaRecorder, chunks = [];
+
+    async function prepareRecorder() {
+      if (mediaRecorder) return;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+        mediaRecorder.onstop = async () => {
+          const blob = new Blob(chunks, { type: 'audio/webm' });
+          chunks = [];
+          await uploadBlob(blob);
+        };
+      } catch (err) {
+        status.textContent = "Fehler beim Zugriff aufs Mikrofon: " + err.message;
+      }
+    }
+
+    async function uploadBlob(blob) {
+      status.textContent = "Lade hoch…";
+      btn.disabled = true;
+      try {
+        const fd = new FormData();
+        // Feldname "file" ist gängig und macht es im make-Webhook leicht zu finden
+        fd.append('file', blob, 'auftrag.webm');
+        // optionale Metadaten
+        const kunde = kundeInput.value.trim();
+        if (kunde) fd.append('kunde', kunde);
+        const resp = await fetch(webhookUrl, { method: 'POST', body: fd });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        status.textContent = "Hochgeladen ✅";
+      } catch (err) {
+        status.textContent = "Upload-Fehler: " + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    btn.addEventListener('click', async () => {
+      await prepareRecorder();
+      if (!mediaRecorder) return;
+      if (mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        btn.textContent = 'Aufnahme starten';
+      } else {
+        chunks = [];
+        mediaRecorder.start();
+        btn.textContent = 'Aufnahme stoppen';
+        status.textContent = 'Aufnahme läuft…';
+      }
+    });
+  </script>
+</body>
+</html>
